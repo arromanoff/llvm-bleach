@@ -10,13 +10,16 @@ file describing target platform instructions. No source modification required.
 
 ## Build
 
-You can easily build bleach with [nix](https://nixos.org/download/):
+Build with [Nix](https://nixos.org/download/) on x86_64 or aarch64 Linux:
 
 ```sh
 nix build .
 ```
 
-And run:
+The default package uses Nixpkgs LLVM. For a static musl build, use
+`nix build .#llvm-bleach-static`. Both install into `result/`.
+
+Run:
 
 ```sh
 # Generate config file (optional)
@@ -27,22 +30,25 @@ result/bin/llvm-bleach path/to/program.mir --instructions=newconfig.yaml
 
 ## Developer build
 
-### Fetch all dependencies for the build
-
-You can fetch all the required dependencies using [nix](https://nixos.org/download/)
+Enter the development shell:
 
 ```sh
 nix develop .
 ```
 
-Use `nix develop .#tms320` for the fork instead.
-
-### Build
+Configure, build, and test using the shell's CMake flags:
 
 ```sh
 cmake -S . -B build $cmakeFlags
 cmake --build build
+ctest --test-dir build --output-on-failure
 ```
+
+The optional TMS320 fork is available as the `tms320` shell and
+`llvm-bleach-tms320` package (also `llvm-bleach-tms320-static`);
+use a separate build directory when switching shells.
+
+Run `nix flake check` for package tests and formatting, or `nix fmt` to format.
 
 ### Guides
 

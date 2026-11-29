@@ -1,5 +1,4 @@
 {
-  pkgs,
   lib,
   stdenv,
   cmake,
@@ -16,12 +15,13 @@
   pandoc,
   qemu,
   llvmPackages,
-  llvmLib,
-  mlir,
+  buildLlvmPackages,
   llvmSnippy,
+  riscvClang,
+  riscvBintools,
+  aarch64Clang,
   runTests ? true,
   enableTMS320 ? false,
-  ...
 }:
 let
   fs = lib.fileset;
@@ -46,38 +46,43 @@ stdenv.mkDerivation {
   nativeBuildInputs = [
     cmake
     ninja
-    # for symtab operations
     clangCompiler
+    pandoc
+    ruby
   ];
   buildInputs = [
-    llvmLib
-    mlir
+    llvmPackages.llvm
+    llvmPackages.mlir
     yaml-cpp
-    pandoc
   ];
   strictDeps = true;
+  postPatch = ''
+    patchShebangs --build tools
+  '';
   cmakeFlags = [ (lib.cmakeBool "MCTOMIR_ENABLE_TMS320" enableTMS320) ];
-  enableShared = false;
   nativeCheckInputs = [
     lit
     filecheck
     qemu
     llvmSnippy
-    llvmPackages.bintools
+    buildLlvmPackages.bintools
     which
-    clangCompiler
     yq
     jq
-    ruby
-  ]
-  ++ (with pkgs; [
-    pkgsCross.riscv64.buildPackages.clang
-    pkgsCross.riscv64.buildPackages.llvmPackages_23.bintools
-    pkgsCross.aarch64-multiplatform.buildPackages.llvmPackages_23.clang
-  ]);
+    riscvClang
+    riscvBintools
+    aarch64Clang
+  ];
   preCheck = ''
-    patchShebangs ..
+    patchShebangs --build ../test
   '';
   checkInputs = [ gtest ];
   doCheck = runTests;
+  meta = {
+    description = "LLVM MIR and machine-code lifter";
+    homepage = "https://github.com/arromanoff/llvm-bleach";
+    license = lib.licenses.mit;
+    mainProgram = "llvm-bleach";
+    platforms = lib.platforms.linux;
+  };
 }
