@@ -1,8 +1,8 @@
+!ELF
 # SPRU733A ch. 3 B, MVK, NOP; upper register variants manual-derived.
 # Updating memory instructions: TI CGT 8.3.15 -mv6700 extended-memory.asm
 # in llvm/test/MC/Disassembler/TMS320/Inputs. Overlapping section addresses
 # in ET_REL deliberately exercise function-local target resolution.
-!ELF
 FileHeader:
   Class: ELFCLASS32
   Data: ELFDATA2LSB

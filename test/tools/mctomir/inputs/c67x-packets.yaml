@@ -1,6 +1,6 @@
+!ELF
 # Manual-derived packet composition, SPRU733A ch. 3 B/MVC/NOP/IDLE and §4.4.
 # Encoding words are from the backend's control-flow.txt, nop.txt and extended.txt.
-!ELF
 FileHeader:
   Class: ELFCLASS32
   Data: ELFDATA2LSB
