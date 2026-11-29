@@ -3,6 +3,14 @@ on:
 jobs:
   check-linux:
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: llvm-bleach
+            shell: default
+          - package: llvm-bleach-tms320
+            shell: tms320
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v24
@@ -15,4 +23,10 @@ jobs:
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: aarch64
-      - run: nix run nixpkgs#just check
+      - name: Build and test ${{ matrix.package }}
+        run: nix build .#checks.x86_64-linux.${{ matrix.package }} -L
+      - name: Check ${{ matrix.shell }} dev shell
+        run: nix develop .#${{ matrix.shell }} --command llvm-config --version
+      - name: Check formatting
+        if: matrix.package == 'llvm-bleach'
+        run: nix build .#checks.x86_64-linux.treefmt -L
