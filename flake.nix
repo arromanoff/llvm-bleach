@@ -12,110 +12,73 @@
       url = "github:LLVM-Snippy/llvm-snippy";
       flake = false;
     };
+    llvm-project = {
+      url = "github:arromanoff/llvm-project/tms320";
+      flake = false;
+    };
   };
 
   outputs =
-    {
-      self,
-      nixpkgs,
-      flake-parts,
-      treefmt-nix,
-      snippy,
-      ...
-    }@inputs:
+    inputs@{ flake-parts, treefmt-nix, ... }:
     let
-      systemToMusl = {
-        "x86_64-linux" = "x86_64-unknown-linux-musl";
-        "aarch64-linux" = "aarch64-unknown-linux-musl";
-      };
+      mkScope =
+        pkgs:
+        import ./nix/scope.nix {
+          inherit pkgs;
+          llvmSource = inputs.llvm-project;
+          snippySource = inputs.snippy;
+        };
+      scopeOverlays = import ./nix/scope-overlays.nix;
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = [ treefmt-nix.flakeModule ];
-
       systems = [
         "x86_64-linux"
         "aarch64-linux"
       ];
-      perSystem =
-        { pkgs, system, ... }:
-        rec {
-          imports = [ ./nix/treefmt.nix ];
 
+      flake.overlays.default = final: _: {
+        bleachPackages = mkScope final;
+      };
+      flake.lib.scopeOverlays = scopeOverlays;
+
+      perSystem =
+        { pkgs, ... }:
+        let
+          bleach = mkScope pkgs;
+          tms320 = bleach.overrideScope scopeOverlays.tms320;
+          static = bleach.overrideScope scopeOverlays.static;
+          tms320Static = tms320.overrideScope scopeOverlays.static;
+        in
+        {
+          imports = [ ./nix/treefmt.nix ];
           legacyPackages = {
-            bleachPkgsStatic = import nixpkgs {
-              localSystem = {
-                inherit system;
-              };
-              crossSystem = {
-                inherit system;
-                libc = "musl";
-                config = systemToMusl.${system};
-                isStatic = true;
-              };
-            };
-            bleachPkgs = import nixpkgs { inherit system; };
+            inherit
+              bleach
+              tms320
+              static
+              tms320Static
+              ;
           };
-          packages =
-            let
-              normalPkgs = legacyPackages.bleachPkgs;
-              staticPkgs = legacyPackages.bleachPkgsStatic;
-              llvmPackages = normalPkgs.llvmPackages_23;
-            in
-            rec {
-              llvm-bleach = normalPkgs.callPackage ./. {
-                stdenv = normalPkgs.gcc16Stdenv;
-                inherit self;
-                inherit llvmPackages;
-                inherit llvmSnippy;
-                llvmLib = llvmPackages.llvm;
-                mlir = llvmPackages.mlir;
-                clangCompiler = normalPkgs.llvmPackages_23.clang;
-              };
-              llvm-bleach-static = staticPkgs.callPackage ./. {
-                inherit llvmPackages;
-                stdenv = staticPkgs.gcc16Stdenv;
-                mlir = staticPkgs.llvmPackages_23.mlir;
-                llvmLib = staticPkgs.llvmPackages_23.llvm;
-                clangCompiler = normalPkgs.llvmPackages_23.clang;
-                inherit llvmSnippy;
-                inherit (normalPkgs)
-                  lit
-                  filecheck
-                  yq
-                  jq
-                  ruby
-                  rubygtest
-                  pandoc
-                  gtest
-                  qemu
-                  ;
-              };
-              default = llvm-bleach;
-              llvmSnippy = import ./nix/snippy.nix {
-                pkgs = normalPkgs;
-                inherit snippy;
-              };
-            };
+
+          packages = {
+            default = bleach.llvm-bleach;
+            llvm-bleach = bleach.llvm-bleach;
+            llvm-bleach-tms320 = tms320.llvm-bleach;
+            llvm-bleach-static = static.llvm-bleach;
+            llvm-bleach-tms320-static = tms320Static.llvm-bleach;
+            llvmSnippy = bleach.llvmSnippy;
+          };
+
           checks = {
-            inherit (packages) llvm-bleach;
+            llvm-bleach = bleach.llvm-bleach;
+            llvm-bleach-tms320 = tms320.llvm-bleach;
           };
-          devShells.default = (pkgs.mkShell.override { stdenv = packages.llvm-bleach.stdenv; }) {
-            nativeBuildInputs =
-              packages.llvm-bleach.nativeBuildInputs
-              ++ (with pkgs; [
-                doxygen
-                clang-tools
-                lit
-                filecheck
-                act
-                lldb
-                gdb
-                valgrind
-                just
-              ]);
-            buildInputs = packages.llvm-bleach.buildInputs;
+
+          devShells = {
+            default = bleach.devShell;
+            tms320 = tms320.devShell;
           };
-          devShells.withBleach = pkgs.mkShell { nativeBuildInputs = [ packages.llvm-bleach-static ]; };
         };
     };
 }

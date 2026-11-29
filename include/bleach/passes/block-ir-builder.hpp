@@ -1,4 +1,5 @@
 #pragma once
+#include "bleach/llvm-compat.hpp"
 
 #include "bleach/lifter/instr-impl.hpp"
 #include "mctomir/mctomir-transform.h"
@@ -9,7 +10,8 @@
 namespace bleach::lifter {
 using namespace llvm;
 
-class block_ir_builder_pass : public PassInfoMixin<block_ir_builder_pass> {
+class block_ir_builder_pass
+    : public llvm_compat::RequiredPass<block_ir_builder_pass> {
   const instr_impl &instrs;
   std::vector<mctomir::translated_function> funcs;
   std::vector<mctomir::section_info> sections;

@@ -1,4 +1,5 @@
 #include "bleach/lifter/lifter.hpp"
+#include "bleach/llvm-compat.hpp"
 
 #include <gtest/gtest.h>
 
@@ -48,8 +49,6 @@ body:             |
 ...
 )";
 
-codegen::RegisterCodeGenFlags cfg;
-
 auto parse_mir(LLVMContext &ctx) {
   SMDiagnostic err;
   auto mir_parser =
@@ -70,7 +69,7 @@ auto parse_mir(LLVMContext &ctx) {
     if (triple.getTriple().empty()) {
       triple.setTriple(sys::getDefaultTargetTriple());
     }
-    auto tm = codegen::createTargetMachineForTriple(triple);
+    auto tm = bleach::llvm_compat::create_target_machine(ctx, triple);
     if (auto err_tm = tm.takeError())
       throw std::runtime_error(toString(std::move(err_tm)));
     target_machine = std::unique_ptr<TargetMachine>(
