@@ -149,7 +149,7 @@ static cl::opt<output_type_t> output_type("t", cl::desc("Output type:"),
 
 namespace {
 
-class print_pass : public RequiredPassInfoMixin<print_pass> {
+class print_pass : public llvm_compat::RequiredPass<print_pass> {
 public:
   PreservedAnalyses run(Module &m, ModuleAnalysisManager &mam) {
     auto &mmi = mam.getResult<MachineModuleAnalysis>(m).getMMI();
@@ -203,8 +203,7 @@ input_mir read_or_translate_mir(const std::filesystem::path &input_file,
     if (triple.getTriple().empty()) {
       triple.setTriple(sys::getDefaultTargetTriple());
     }
-    auto tm =
-        codegen::createTargetMachineForTriple(ctx.getLibraryOptions(), triple);
+    auto tm = llvm_compat::create_target_machine(ctx, triple);
     if (auto err = tm.takeError())
       throw std::runtime_error(toString(std::move(err)));
     target_machine = std::unique_ptr<TargetMachine>(
@@ -234,9 +233,7 @@ auto main(int argc, char **argv) -> int try {
                         "https://github.com/ajlekcahdp4/llvm-bleach/issues and "
                         "include the crash backtrace.\n");
   LLVMContext ctx;
-  cl::parseCommandLineOptions(ctx.getLibraryOptions(),
-                              codegen::getToolOptions(), ArrayRef(argv, argc),
-                              "llvm-bleach");
+  llvm_compat::parse_options(ctx, argc, argv);
   InitLLVM llvm_stacktrace(argc, argv);
   InitializeAllTargetInfos();
   InitializeAllTargets();
@@ -282,7 +279,7 @@ auto main(int argc, char **argv) -> int try {
   CGSCCAnalysisManager cgam;
 
   ModulePassManager mpm;
-  PassBuilder pass_builder(ctx);
+  auto pass_builder = llvm_compat::pass_builder(ctx);
   // remove to get nullptr dereference
   pass_builder.registerModuleAnalyses(mam);
   pass_builder.registerFunctionAnalyses(fam);

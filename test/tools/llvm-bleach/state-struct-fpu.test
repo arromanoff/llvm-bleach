@@ -5,13 +5,13 @@
 # RUN: FileCheck %s --check-prefix HEADER --input-file %t.h
 
 # IR: define void @bleached_foo(ptr %0)
-# IR:   %GPR = getelementptr i8, ptr %0, i64 0
+# IR:   %GPR = getelementptr {{(i8, ptr %0, i64 0|%register_state, ptr %0, i32 0, i32 0)}}
 # IR-32:     {{%[0-9]+}} = load i64, ptr {{%[0-9]+}}, align 8
-# IR:   %FPR = getelementptr i8, ptr %0, i64 256
+# IR:   %FPR = getelementptr {{(i8, ptr %0, i64 256|%register_state, ptr %0, i32 0, i32 1)}}
 # IR-32:     {{%[0-9]+}} = load i64, ptr {{%[0-9]+}}, align 8
-# IR:   %GPR{{[0-9]}} = getelementptr i8, ptr %0, i64 0
+# IR:   %GPR{{[0-9]}} = getelementptr {{(i8, ptr %0, i64 0|%register_state, ptr %0, i32 0, i32 0)}}
 # IR-32:   store i64 {{%[0-9]+}}, ptr {{%[0-9]+}}, align 8
-# IR:   %FPR{{[0-9]}} = getelementptr i8, ptr %0, i64 256
+# IR:   %FPR{{[0-9]}} = getelementptr {{(i8, ptr %0, i64 256|%register_state, ptr %0, i32 0, i32 1)}}
 # IR-32:   store i64 {{%[0-9]+}}, ptr {{%[0-9]+}}, align 8
 
 

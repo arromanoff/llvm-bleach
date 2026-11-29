@@ -35,10 +35,12 @@ You can fetch all the required dependencies using [nix](https://nixos.org/downlo
 nix develop .
 ```
 
+Use `nix develop .#tms320` for the fork instead.
+
 ### Build
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build $cmakeFlags
 cmake --build build
 ```
 

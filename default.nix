@@ -20,6 +20,7 @@
   mlir,
   llvmSnippy,
   runTests ? true,
+  enableTMS320 ? false,
   ...
 }:
 let
@@ -55,7 +56,7 @@ stdenv.mkDerivation {
     pandoc
   ];
   strictDeps = true;
-  cmakeFlags = [ "-DMCTOMIR_ENABLE_TMS320=ON" ];
+  cmakeFlags = [ (lib.cmakeBool "MCTOMIR_ENABLE_TMS320" enableTMS320) ];
   enableShared = false;
   nativeCheckInputs = [
     lit

@@ -134,17 +134,23 @@
               llvm-bleach = normalPkgs.callPackage ./. {
                 stdenv = normalPkgs.gcc16Stdenv;
                 inherit self;
-                inherit llvmPackages;
+                llvmPackages = normalPkgs.llvmPackages_23;
                 inherit llvmSnippy;
-                llvmLib = llvmPackages.llvm;
-                mlir = llvmPackages.mlir;
+                llvmLib = normalPkgs.llvmPackages_23.llvm;
+                mlir = normalPkgs.llvmPackages_23.mlir;
                 clangCompiler = normalPkgs.llvmPackages_23.clang;
               };
+              llvm-bleach-tms320 = llvm-bleach.override {
+                inherit llvmPackages;
+                llvmLib = llvmPackages.llvm;
+                mlir = llvmPackages.mlir;
+                enableTMS320 = true;
+              };
               llvm-bleach-static = staticPkgs.callPackage ./. {
-                llvmPackages = staticLLVM;
+                llvmPackages = normalPkgs.llvmPackages_23;
                 stdenv = staticPkgs.gcc16Stdenv;
-                mlir = staticLLVM.mlir;
-                llvmLib = staticLLVM.llvm;
+                mlir = staticPkgs.llvmPackages_23.mlir;
+                llvmLib = staticPkgs.llvmPackages_23.llvm;
                 clangCompiler = normalPkgs.llvmPackages_23.clang;
                 inherit llvmSnippy;
                 inherit (normalPkgs)
@@ -159,6 +165,12 @@
                   qemu
                   ;
               };
+              llvm-bleach-tms320-static = llvm-bleach-static.override {
+                inherit llvmPackages;
+                mlir = staticLLVM.mlir;
+                llvmLib = staticLLVM.llvm;
+                enableTMS320 = true;
+              };
               default = llvm-bleach;
               llvmSnippy = import ./nix/snippy.nix {
                 pkgs = normalPkgs;
@@ -166,25 +178,34 @@
               };
             };
           checks = {
-            inherit (packages) llvm-bleach;
+            inherit (packages) llvm-bleach llvm-bleach-tms320;
           };
-          devShells.default = (pkgs.mkShell.override { stdenv = packages.llvm-bleach.stdenv; }) {
-            nativeBuildInputs =
-              packages.llvm-bleach.nativeBuildInputs
-              ++ (with pkgs; [
-                doxygen
-                clang-tools
-                lit
-                filecheck
-                act
-                lldb
-                gdb
-                valgrind
-                just
-              ]);
-            buildInputs = packages.llvm-bleach.buildInputs;
-          };
-          devShells.withBleach = pkgs.mkShell { nativeBuildInputs = [ packages.llvm-bleach-static ]; };
+          devShells =
+            let
+              mkDevShell =
+                package:
+                (pkgs.mkShell.override { stdenv = package.stdenv; }) {
+                  nativeBuildInputs =
+                    package.nativeBuildInputs
+                    ++ (with pkgs; [
+                      doxygen
+                      clang-tools
+                      lit
+                      filecheck
+                      act
+                      lldb
+                      gdb
+                      valgrind
+                      just
+                    ]);
+                  buildInputs = package.buildInputs;
+                  inherit (package) cmakeFlags;
+                };
+            in
+            {
+              default = mkDevShell packages.llvm-bleach;
+              tms320 = mkDevShell packages.llvm-bleach-tms320;
+            };
         };
     };
 }
