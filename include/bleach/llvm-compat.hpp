@@ -8,7 +8,6 @@
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Target/TargetMachine.h>
 
-// Nixpkgs LLVM 23 and the TMS320 fork (LLVM 24) share the same lifter.
 namespace bleach::llvm_compat {
 #if LLVM_VERSION_MAJOR >= 24
 template <class T> using RequiredPass = llvm::RequiredPassInfoMixin<T>;
