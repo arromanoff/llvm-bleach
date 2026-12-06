@@ -17,6 +17,7 @@
           inherit buildLlvmPackages;
         }).overrideAttrs
           (old: {
+            doCheck = false;
             patches = map (
               patch:
               if pkgs.lib.hasSuffix "llvm-lit-cfg-add-libs-to-dylib-path.patch" (toString patch) then

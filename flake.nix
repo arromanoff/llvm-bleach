@@ -68,6 +68,9 @@
             llvm-bleach-static = static.llvm-bleach;
             llvm-bleach-tms320-static = tms320Static.llvm-bleach;
             llvmSnippy = bleach.llvmSnippy;
+          }
+          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
+            ti-cgt-c6000 = bleach.ti-cgt-c6000;
           };
 
           checks = {
