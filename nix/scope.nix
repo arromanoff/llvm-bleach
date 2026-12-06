@@ -32,6 +32,8 @@ pkgs.lib.makeScope pkgs.newScope (self: {
     snippy = snippySource;
   };
 
+  ti-cgt-c6000 = self.callPackage ./ti-cgt-c6000.nix { };
+
   llvm-bleach = self.callPackage ../default.nix {
     stdenv = self.targetPackages.gcc16Stdenv;
     inherit (self.targetPackages) yaml-cpp gtest;

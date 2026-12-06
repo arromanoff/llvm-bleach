@@ -4,11 +4,14 @@ function(generate_docs input type)
   cmake_parse_arguments(ARG "" "${single_value_args}" "${multi_value_args}"
                         ${ARGN})
   set(INPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/${input}.md)
+  get_filename_component(OUTPUT_DIR "${ARG_OUTPUT}" DIRECTORY)
   add_custom_command(
-    OUTPUT ${ARG_OUTPUT}
-    COMMAND ${PANDOC_PROGRAM} -s -t ${type} ${INPUT_FILE} -o ${ARG_OUTPUT}
-    DEPENDS ${INPUT_FILE}
-    COMMENT "(Re-)building documentation from \"${input}\"")
+    OUTPUT "${ARG_OUTPUT}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}"
+    COMMAND "${PANDOC_PROGRAM}" -s -t ${type} "${INPUT_FILE}" -o "${ARG_OUTPUT}"
+    DEPENDS "${INPUT_FILE}"
+    COMMENT "(Re-)building documentation from \"${input}\""
+    VERBATIM)
   set(PANDOC_TARGET_NAME docs-${input}-${type})
   add_custom_target(
     ${PANDOC_TARGET_NAME} ALL
