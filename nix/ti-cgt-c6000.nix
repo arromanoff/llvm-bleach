@@ -1,25 +1,24 @@
 {
   lib,
   stdenvNoCC,
-  requireFile,
+  fetchurl,
   autoPatchelfHook,
-  pkgsi686Linux,
+  glibc,
+  stdenv,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "ti-cgt-c6000";
-  version = "7.4.24";
+  version = "8.5.0.LTS";
 
-  src = requireFile {
-    name = "ti_cgt_c6000_${finalAttrs.version}_linux_installer_x86.bin";
-    # Published on TI's 7.4.24 download page.
-    sha256 = "017de487c3441bb6df428559e4e036a7ea49448e690500525dedfe2b2967f278";
-    url = "https://www.ti.com/tool/download/C6000-CGT/${finalAttrs.version}";
+  src = fetchurl {
+    url = "https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-vqU2jj6ibH/${finalAttrs.version}/ti_cgt_c6000_${finalAttrs.version}_linux-x64_installer.bin";
+    hash = "sha256-dyURqpLcNr0yYiqtdUwIeXzv2Jc7/Wx7wc7reElVs3w=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
   buildInputs = [
-    pkgsi686Linux.glibc
-    pkgsi686Linux.stdenv.cc.cc.lib
+    glibc
+    stdenv.cc.cc.lib
   ];
 
   unpackPhase = ''
@@ -57,7 +56,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     mkdir -p "$TMPDIR/smoke"
     cd "$TMPDIR/smoke"
     echo 'int add(int a, int b) { return a + b; }' > smoke.c
-    "$out/bin/cl6x" --silicon_version=67p --abi=coffabi \
+    "$out/bin/cl6x" --silicon_version=6740 --abi=eabi --no_compress \
       --compile_only --output_file=smoke.obj smoke.c
     test -s smoke.obj
     "$out/bin/dis6x" smoke.obj
@@ -65,7 +64,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   '';
 
   meta = {
-    description = "TI C6000 compiler, assembler and linker with C67x+ support";
+    description = "TI C6000 compiler, assembler and linker with C674x support";
     homepage = "https://www.ti.com/tool/C6000-CGT";
     license = lib.licenses.unfree;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];

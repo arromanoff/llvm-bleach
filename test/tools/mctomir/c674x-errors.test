@@ -1,0 +1,33 @@
+# REQUIRES: tms320
+# RUN: %llvm/split-file %s %t
+# RUN: %llvm/yaml2obj %t/input.yaml -DCONTENT=62C38C00 -o %t.o
+# RUN: not %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=COUNT
+# RUN: %llvm/yaml2obj %t/input.yaml -DCONTENT=62E38C20 -o %t.o
+# RUN: not %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=COUNT
+# RUN: %llvm/yaml2obj %t/input.yaml -DCONTENT=62A38C20 -o %t.o
+# RUN: not %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=CONTINUATION
+# RUN: %llvm/yaml2obj %t/input.yaml -DCONTENT=62638C0000800000 -o %t.o
+# RUN: not %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=NOP
+# RUN: %llvm/yaml2obj %t/input.yaml -DCONTENT=00000000000000000000000000000000000000000000000000000000000000E0 -o %t.o
+# RUN: not %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=COMPACT
+# RUN: test ! -e %t.bad.mir
+
+# COUNT: unsupported BNOP count above five
+# CONTINUATION: conditional continuation outside function
+# NOP: transfer inside multicycle NOP
+# COMPACT: C674x compact header-based packets are unsupported
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_TI_C6000
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [SHF_ALLOC, SHF_EXECINSTR]
+    Content: "[[CONTENT]]"
+Symbols:
+  - {Name: f, Type: STT_FUNC, Section: .text}

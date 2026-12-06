@@ -68,6 +68,20 @@ not additional synthetic reads/writes emitted by mctomir.
 
 # OPTIONS
 
+**--mcpu=\<CPU>**, **--mattr=\<FEATURES>**
+
+Select the CPU and comma-separated LLVM target features. C674x input requires
+`--mcpu=c674x` (or `c6740`). The current subset accepts non-header 32-bit code;
+compile TI fixtures with `--no_compress --disable_software_pipeline`.
+Fetch-packet headers are inspected using section bytes, including bytes beyond
+function boundaries. If the enclosing header is unavailable, `+no-compact`
+may be used only when non-header input has been independently established.
+
+C674x BNOP counts 0–5 retain their inserted NOP cycles in `C6_PACKET` timing.
+A count of 5 commits in the issue packet; a count of 3 leaves two further
+delay cycles. The raw BNOP operands remain in `C6_ISSUE`. Counts above five,
+compact packets and software-loop instructions are not supported.
+
 **--help**
 
 ```

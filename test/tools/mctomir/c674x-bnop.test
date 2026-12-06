@@ -1,0 +1,72 @@
+# REQUIRES: tms320
+# RUN: %llvm/split-file %s %t
+# RUN: %llvm/yaml2obj %t/input.yaml -o %t.o
+# RUN: %bin/mctomir --mcpu=c674x --mattr=+no-compact %t.o -o %t.mir
+# RUN: %llvm/llc -run-pass=none -verify-machineinstrs %t.mir -o %t.rt.mir
+# RUN: %llvm/llc -run-pass=none -verify-machineinstrs %t.rt.mir -o - | FileCheck %s
+# RUN: not %bin/mctomir %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=WRONG-CPU
+# RUN: not %bin/mctomir --mcpu=c674x %t.o -o %t.bad.mir 2>&1 | FileCheck %s --check-prefix=CONTEXT
+
+# These non-header sections are shorter than a fetch packet, hence the explicit
+# assertion above. BNOP bytes follow SPRUFE8B pp. 165–169 and the LLVM MC fixtures.
+# WRONG-CPU: invalid or truncated instruction
+# CONTEXT: C674x fetch-packet context unavailable
+# CHECK: "target-cpu"="c674x"
+# CHECK-SAME: "target-features"="+no-compact"
+# CHECK-LABEL: name: count0
+# CHECK: C6_PACKET 1, 256, 1, 1
+# CHECK-NEXT: C6_ISSUE {{[0-9]+}}, $b3, 0, 0, 5
+# CHECK-NEXT: C6_PACKET 1, 260, 1, 5
+# CHECK-NEXT: NOP 5
+# CHECK-NEXT: C6_EXIT 256
+# CHECK-LABEL: name: count3
+# CHECK: C6_PACKET 2, 512, 1, 4
+# CHECK-NEXT: C6_ISSUE {{[0-9]+}}, $b3, 3, 0, 5
+# CHECK-NEXT: C6_PACKET 2, 516, 1, 2
+# CHECK-NEXT: NOP 2
+# CHECK-NEXT: C6_EXIT 512
+# CHECK-LABEL: name: count5
+# CHECK: C6_PACKET 3, 768, 1, 6
+# CHECK-NEXT: C6_ISSUE {{[0-9]+}}, $b3, 5, 0, 5
+# CHECK-NEXT: C6_EXIT 768
+# CHECK-LABEL: name: conditional
+# CHECK: successors: %bb.0{{.*}}%bb.1
+# CHECK: C6_PACKET 4, 1024, 1, 6
+# CHECK-NEXT: C6_ISSUE {{[0-9]+}}, $b0, 0, 0, 5, 0, 5
+# CHECK-NEXT: C6_COMMIT_COND 1024, %bb.0
+# CHECK: bb.1:
+# CHECK: NOP 1
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_TI_C6000
+Sections:
+  - Name: .text.zero
+    Type: SHT_PROGBITS
+    Flags: [SHF_ALLOC, SHF_EXECINSTR]
+    Address: 0x100
+    Content: "62038C0000800000"
+  - Name: .text.three
+    Type: SHT_PROGBITS
+    Flags: [SHF_ALLOC, SHF_EXECINSTR]
+    Address: 0x200
+    Content: "62638C0000200000"
+  - Name: .text.five
+    Type: SHT_PROGBITS
+    Flags: [SHF_ALLOC, SHF_EXECINSTR]
+    Address: 0x300
+    Content: "62A38C00"
+  - Name: .text.conditional
+    Type: SHT_PROGBITS
+    Flags: [SHF_ALLOC, SHF_EXECINSTR]
+    Address: 0x400
+    Content: "20A1002000000000"
+Symbols:
+  - {Name: count0, Type: STT_FUNC, Section: .text.zero}
+  - {Name: count3, Type: STT_FUNC, Section: .text.three}
+  - {Name: count5, Type: STT_FUNC, Section: .text.five}
+  - {Name: conditional, Type: STT_FUNC, Section: .text.conditional}

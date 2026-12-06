@@ -45,8 +45,8 @@ static constexpr unsigned functional_unit_mask = 15; // TMS320 TSFlags[3:0].
 #endif
 
 Error translator_t::initialize(StringRef triple_name,
-                               SubtargetFeatures features) {
-  if (Error err = create_module_and_function(triple_name, features))
+                               SubtargetFeatures features, StringRef cpu) {
+  if (Error err = create_module_and_function(triple_name, features, cpu))
     return err;
 
   if (!res.mod || !res.tmachine)
@@ -78,7 +78,8 @@ Error translator_t::initialize(StringRef triple_name,
 }
 
 Error translator_t::create_module_and_function(StringRef triple_name,
-                                               SubtargetFeatures features) {
+                                               SubtargetFeatures features,
+                                               StringRef cpu) {
   Triple the_triple(Triple::normalize(triple_name));
 
   std::string err_msg;
@@ -93,7 +94,7 @@ Error translator_t::create_module_and_function(StringRef triple_name,
 
   TargetOptions options;
   res.tmachine.reset(the_target->createTargetMachine(
-      the_triple, "", features.getString(), options, std::nullopt));
+      the_triple, cpu, features.getString(), options, std::nullopt));
   if (!res.tmachine)
     return createStringError(inconvertibleErrorCode(),
                              "Cannot create target machine for %s",
@@ -185,6 +186,11 @@ Error translator_t::process_disassembly(SectionRef section, StringRef contents,
     finfo.func =
         Function::Create(FunctionType::get(Type::getInt64Ty(ctx), false),
                          Function::ExternalLinkage, finfo.name, *res.mod);
+    if (!res.tmachine->getTargetCPU().empty())
+      finfo.func->addFnAttr("target-cpu", res.tmachine->getTargetCPU());
+    if (!res.tmachine->getTargetFeatureString().empty())
+      finfo.func->addFnAttr("target-features",
+                            res.tmachine->getTargetFeatureString());
     finfo.mfunc = &res.mmi->getOrCreateMachineFunction(*finfo.func);
 #ifdef MCTOMIR_ENABLE_TMS320
     // llc skips declarations when reading MIR. This body is a container,
@@ -197,10 +203,17 @@ Error translator_t::process_disassembly(SectionRef section, StringRef contents,
     for (size_t addr = finfo.start; addr < finfo.end;) {
       auto diff = addr - section_addr;
       auto remaining = bytes.slice(diff, finfo.end - addr);
+      auto decode_bytes = remaining;
+#ifdef MCTOMIR_ENABLE_TMS320
+      // C674x decoding inspects the enclosing fetch-packet header. The header
+      // can lie outside the function, but must remain inside this section.
+      if (is_c6())
+        decode_bytes = bytes.drop_front(diff);
+#endif
       MCInst inst;
       uint64_t size = 0;
       auto status =
-          dis_asm->getInstruction(inst, size, remaining, addr, nulls());
+          dis_asm->getInstruction(inst, size, decode_bytes, addr, errs());
       bool invalid_size = !size || size > remaining.size();
 #ifdef MCTOMIR_ENABLE_TMS320
       invalid_size |= is_c6() && size != c6::instruction_bytes;
@@ -344,6 +357,8 @@ Error translator_t::analyze_packets(translated_function &func) {
     unsigned cycles = 1;
     translated_inst *issue = nullptr;
     bool idle = false;
+    unsigned inserted_nops = 0;
+    bool bnop = false;
     unsigned reserved_units = 0;
     do {
       if (i == func.insts.size() || i - first == c6::max_packet_words)
@@ -368,13 +383,22 @@ Error translator_t::analyze_packets(translated_function &func) {
           return createStringError("overlapping delayed branches at 0x" +
                                    utohexstr(word.address));
         issue = &word;
+        if (name.starts_with("BNOP_")) {
+          bnop = true;
+          inserted_nops = word.inst.getOperand(word.inst.size() - 3).getImm();
+          // Counts 6/7 have different taken and not-taken durations.
+          if (inserted_nops > c6::branch_delay_cycles)
+            return createStringError("unsupported BNOP count above five at 0x" +
+                                     utohexstr(word.address));
+        }
       }
     } while (func.insts[i - 1].bytes.front() & c6::parallel_bit);
-    if ((cycles > 1 && i - first > 1) || (idle && (pending || issue)))
+    if ((cycles > 1 && (i - first > 1 || bnop)) || (idle && (pending || issue)))
       return createStringError("unsupported packet timing at 0x" +
                                utohexstr(func.insts[first].address));
     func.insts[first].packet_words = i - first;
-    func.insts[first].packet_cycles = idle ? 0 : cycles;
+    // BNOP's inserted cycles occur even when the branch predicate is false.
+    func.insts[first].packet_cycles = idle ? 0 : cycles + inserted_nops;
     if (pending) {
       if (cycles > delay)
         return createStringError("transfer inside multicycle NOP at 0x" +
@@ -391,7 +415,16 @@ Error translator_t::analyze_packets(translated_function &func) {
       }
     } else if (issue) {
       pending = issue;
-      delay = c6::branch_delay_cycles;
+      delay = c6::branch_delay_cycles - inserted_nops;
+      if (!delay) {
+        if (i == func.insts.size() &&
+            res.mi_analysis->isConditionalBranch(issue->inst))
+          return createStringError(
+              "conditional continuation outside function at 0x" +
+              utohexstr(issue->address));
+        func.insts[i - 1].commit_issue = issue;
+        pending = nullptr;
+      }
     }
   }
   if (pending)
@@ -630,7 +663,8 @@ void translator_t::print_mir(raw_ostream &os) const {
 }
 
 // Hide main for now
-Error elf_to_mir_converter::process_file(StringRef file_path) {
+Error elf_to_mir_converter::process_file(StringRef file_path, StringRef cpu,
+                                         StringRef feature_string) {
   if (Error err = loader.load_file(file_path))
     return err;
 
@@ -646,7 +680,12 @@ Error elf_to_mir_converter::process_file(StringRef file_path) {
   if (!features_or_err)
     return features_or_err.takeError();
   SubtargetFeatures features = features_or_err.get();
-  if (Error err = translator->initialize(triple_or_err.get().str(), features))
+  SmallVector<StringRef> requested_features;
+  feature_string.split(requested_features, ',', -1, false);
+  for (auto feature : requested_features)
+    features.AddFeature(feature);
+  if (Error err =
+          translator->initialize(triple_or_err.get().str(), features, cpu))
     return err;
 
   return Error::success();
@@ -724,10 +763,11 @@ void elf_to_mir_converter::print_mir(raw_ostream &os) {
 }
 
 translation_result lift_elf_file(LLVMContext &ctx,
-                                 std::string_view input_filename) {
+                                 std::string_view input_filename, StringRef cpu,
+                                 StringRef features) {
   elf_to_mir_converter converter(ctx);
 
-  if (Error err = converter.process_file(input_filename))
+  if (Error err = converter.process_file(input_filename, cpu, features))
     throw std::runtime_error("Failed to process file: " +
                              toString(std::move(err)));
 

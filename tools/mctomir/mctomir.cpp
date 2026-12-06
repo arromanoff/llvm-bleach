@@ -23,6 +23,11 @@ using namespace llvm;
 using namespace llvm::object;
 using namespace mctomir;
 static cl::OptionCategory options("mctomir options");
+static cl::opt<std::string> cpu("mcpu", cl::desc("Target CPU"), cl::init(""),
+                                cl::cat(options));
+static cl::opt<std::string>
+    features("mattr", cl::desc("Comma-separated target features"), cl::init(""),
+             cl::cat(options));
 static cl::opt<std::string>
     input_filename(cl::Positional, cl::desc("<input ELF file>"), cl::Required);
 static cl::opt<std::string> output_filename("o", cl::desc("Output MIR file"),
@@ -59,7 +64,7 @@ int main(int argc, char **argv) try {
 
   LLVMContext ctx;
 
-  auto res = lift_elf_file(ctx, input_filename);
+  auto res = lift_elf_file(ctx, input_filename, cpu, features);
   res.mcctx.reset();
   res.mi_analysis.reset();
 

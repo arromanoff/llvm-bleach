@@ -44,6 +44,17 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+Optional C674x compiler-to-MIR tests use the packaged TI CGT 8.5 compiler:
+
+```sh
+NIXPKGS_ALLOW_UNFREE=1 nix build --impure .#ti-cgt-c6000 --out-link result-ti
+nix develop .#tms320
+cmake -S . -B build-ti $cmakeFlags -DMCTOMIR_ENABLE_TI_TESTS=ON \
+  -DMCTOMIR_TI_CL6X="$PWD/result-ti/bin/cl6x"
+cmake --build build-ti
+ctest --test-dir build-ti -R mctomir-tool-test --output-on-failure
+```
+
 The optional TMS320 fork is available as the `tms320` shell and
 `llvm-bleach-tms320` package (also `llvm-bleach-tms320-static`);
 use a separate build directory when switching shells.

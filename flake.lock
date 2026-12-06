@@ -21,11 +21,11 @@
     "llvm-project": {
       "flake": false,
       "locked": {
-        "lastModified": 1795380051,
-        "narHash": "sha256-u5nNOhUvT+9ybfK9bNm3YSSNtXj0ikcc+g96xR8Hswo=",
+        "lastModified": 1796582678,
+        "narHash": "sha256-bNLPNPvEfGFE3Vqy1f3HtBA/jOtNZj3J5eK54y8QXaQ=",
         "owner": "arromanoff",
         "repo": "llvm-project",
-        "rev": "4b22a7662d42fb7ee8ccfa356f6a2d57aac4c988",
+        "rev": "287c6de730b25c5199ea64fa5d2a0a091c3bdae6",
         "type": "github"
       },
       "original": {
