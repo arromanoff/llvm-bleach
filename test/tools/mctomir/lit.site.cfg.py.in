@@ -2,11 +2,18 @@
 
 import sys
 import os
+import shlex
 import lit.llvm
 
 config.src_root = r'${CMAKE_SOURCE_DIR}'
 config.obj_root = r'${CMAKE_BINARY_DIR}'
 config.substitutions.append(("%llvm/", r"${LLVM_TOOLS_BINARY_DIR}/"))
+if "${MCTOMIR_ENABLE_TI_TESTS}".upper() in ("ON", "TRUE", "1", "YES"):
+    config.substitutions.append(("%ti-cl6x", shlex.quote(r"${MCTOMIR_TI_CL6X}")))
+    config.available_features.add("ti-c6000")
+    # Do not let a developer's TI defaults change the target or ABI.
+    for variable in ("C6X_C_OPTION", "C6X_C_DIR", "C6X_A_DIR", "C6X_A_OPTION"):
+        config.environment.pop(variable, None)
 if "${MCTOMIR_ENABLE_TMS320}".upper() in ("ON", "TRUE", "1", "YES") and "TMS320" in "${LLVM_TARGETS_TO_BUILD}".split(";"):
     config.available_features.add("tms320")
 

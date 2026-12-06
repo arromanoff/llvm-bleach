@@ -104,7 +104,8 @@ class translator_t final {
 public:
   translator_t(LLVMContext &p_ctx) : ctx(p_ctx) {}
 
-  Error initialize(StringRef triple_name, SubtargetFeatures features);
+  Error initialize(StringRef triple_name, SubtargetFeatures features,
+                   StringRef cpu = "");
 
   // `functions` contains only the function symbols defined in this section.
   Error process_disassembly(SectionRef section, StringRef contents,
@@ -143,7 +144,7 @@ private:
 #endif
 
   Error create_module_and_function(StringRef triple_name,
-                                   SubtargetFeatures features);
+                                   SubtargetFeatures features, StringRef cpu);
   Error identify_basic_blocks();
   Error create_machine_basic_blocks();
   Error translate_instructions();
@@ -162,7 +163,8 @@ public:
       : disassembler(std::make_unique<elf_disassembler>(loader)),
         translator(std::make_unique<translator_t>(ctx)) {}
 
-  Error process_file(StringRef file_path);
+  Error process_file(StringRef file_path, StringRef cpu = "",
+                     StringRef features = "");
   Error convert_sections();
   Error read_sections();
   Error write_mir(StringRef output_path);
@@ -178,6 +180,7 @@ private:
 void print_mir(raw_ostream &os, const translation_result &res);
 
 translation_result lift_elf_file(LLVMContext &ctx,
-                                 std::string_view input_filename);
+                                 std::string_view input_filename,
+                                 StringRef cpu = "", StringRef features = "");
 
 } // namespace mctomir
