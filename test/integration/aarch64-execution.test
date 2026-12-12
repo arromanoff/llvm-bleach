@@ -1,0 +1,9 @@
+# RUN: %config-gen-path/config-gen.rb --march aarch64 --template-dir %config-gen-path/templates -o %t.yaml
+# RUN: %bin/llvm-bleach %S/inputs/aarch64-execution.mir --instructions=%t.yaml --noinline-instr --state-struct-file=%t.h -o %t.ll
+# RUN: opt -passes=verify -disable-output %t.ll
+# RUN: clang -O1 -Wno-override-module -include %t.h %S/inputs/aarch64-execution.c %t.ll -o %t.exe
+# RUN: %t.exe
+# RUN: %bin/llvm-bleach %S/inputs/aarch64-execution.mir --instructions=%t.yaml -o %t.inline.ll
+# RUN: opt -passes=verify -disable-output %t.inline.ll
+# RUN: clang -O2 -Wno-override-module -include %t.h %S/inputs/aarch64-execution.c %t.inline.ll -o %t.inline.exe
+# RUN: %t.inline.exe
