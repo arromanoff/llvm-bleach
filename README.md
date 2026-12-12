@@ -82,5 +82,9 @@ Supported extensions include:
 - D - Double-precision floating-point operations
 
 > [!NOTE]
-> mctomir tool for lifting machine code to LLVM MIR potentially supports all
-> architectures supported by LLVM but is not yet propperly tested
+> mctomir uses LLVM's target information, but the default loader currently
+> enables only RISC-V, little-endian AArch64, and x86-64. Arithmetic, memory,
+> and branch probes are tested for several AArch64 and x86-64 CPUs; ARM32,
+> Thumb, x86-32, and other tested targets are currently rejected by the loader.
+> See the [architecture test results](./docs/mctomir.md#architecture-testing)
+> for coverage and limitations.
