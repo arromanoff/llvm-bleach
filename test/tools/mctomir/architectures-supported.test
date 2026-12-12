@@ -1,0 +1,50 @@
+# Compiler-generated probes at both unoptimized and optimized settings. Use cc1
+# to avoid host-specific compiler-wrapper flags; no headers or sysroot needed.
+# llc skips machine verification for IR declarations, so sed materializes IR
+# containers without altering machine bodies. Check that all three definitions
+# and machine bodies survive verification, including the loop's CFG and branch.
+
+# RUN: clang -cc1 -triple aarch64-none-elf -target-cpu cortex-a53 -O0 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.a53-O0.o
+# RUN: %bin/mctomir %t.a53-O0.o --mcpu=cortex-a53 -o %t.a53-O0.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.a53-O0.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple aarch64-none-elf -target-cpu cortex-a53 -O2 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.a53-O2.o
+# RUN: %bin/mctomir %t.a53-O2.o --mcpu=cortex-a53 -o %t.a53-O2.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.a53-O2.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple aarch64-none-elf -target-cpu cortex-a72 -O2 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.a72.o
+# RUN: %bin/mctomir %t.a72.o --mcpu=cortex-a72 -o %t.a72.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.a72.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple aarch64-none-elf -target-cpu neoverse-n1 -O2 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.n1.o
+# RUN: %bin/mctomir %t.n1.o --mcpu=neoverse-n1 -o %t.n1.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.n1.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple x86_64-none-elf -O0 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.x64-O0.o
+# RUN: %bin/mctomir %t.x64-O0.o -o %t.x64-O0.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.x64-O0.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple x86_64-none-elf -target-cpu x86-64 -O2 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.x64-O2.o
+# RUN: %bin/mctomir %t.x64-O2.o --mcpu=x86-64 -o %t.x64-O2.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.x64-O2.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# RUN: clang -cc1 -triple x86_64-none-elf -target-cpu haswell -O2 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.haswell.o
+# RUN: %bin/mctomir %t.haswell.o --mcpu=haswell -o %t.haswell.mir
+# RUN: sed -E 's/declare i64 (@[[:alnum:]_]+)\(\)(.*)/define i64 \1()\2 { unreachable }/' %t.haswell.mir | %llvm/llc -x mir -run-pass=none -verify-machineinstrs -o - | FileCheck %s
+
+# CHECK: define i64 @arithmetic()
+# CHECK: define i64 @memory()
+# CHECK: define i64 @branch()
+# CHECK-LABEL: name: arithmetic
+# CHECK: body: |
+# CHECK: bb.0:
+# CHECK-LABEL: name: memory
+# CHECK: body: |
+# CHECK: bb.0:
+# CHECK-LABEL: name: branch
+# CHECK: body: |
+# CHECK: bb.0:
+# CHECK-DAG: successors: %bb.
+# CHECK-DAG: {{^    [A-Z][A-Za-z0-9_]* .*}}%bb.{{[0-9]+}}
+# CHECK-DAG: bb.1:
+# CHECK-DAG: bb.2:

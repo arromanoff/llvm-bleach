@@ -25,6 +25,58 @@ installed TI CGT 8.3.15 `asm6x -mv6700` reference `.obj` is not ELF. Use
 checked encoding bytes in an ELF fixture; CGT 8.3.15 is not an independent
 validator for C67x+-only instructions.
 
+## Architecture testing
+
+The default LLVM 23.1.0 development shell has been tested with the following
+freestanding ELF object probes. These results concern mctomir, not llvm-bleach's
+instruction semantics configurations.
+
+| Target | CPU / mode | Result |
+| --- | --- | --- |
+| AArch64 little-endian | Cortex-A53 (`-O0`, `-O2`), Cortex-A72, Neoverse-N1 (`-O2`) | Lifted MIR passes parsing and machine verification with the test adapter below |
+| x86-64 | Default (`-O0`), x86-64 and Haswell (`-O2`) | Same |
+| ARMv5TE / ARMv7-A | ARM926EJ-S / Cortex-A9 | Rejected before decoding |
+| Thumb ARMv6-M / ARMv7-M / ARMv7E-M | Cortex-M0 / M3 / M4 | Rejected before decoding |
+| AArch64 big-endian | Cortex-A53 | Rejected before decoding |
+| x86-32 | i386 | Rejected before decoding |
+| PowerPC32 big-endian / PowerPC64 little-endian | Default | Rejected before decoding |
+| MIPS32 little-endian | Default | Rejected before decoding |
+
+The rejection is an explicit architecture allowlist in
+`elf_disassembler::get_disasm_features` (`lib/mctomir/elf-loader.cpp`), not
+evidence that the LLVM backend lacks a disassembler. Enabling these targets
+will require further verification, especially Thumb mode selection and
+architectures with delay slots.
+
+The reproducible tests are in `test/tools/mctomir/architectures-*.test` and
+`architecture-branch-targets.test`. Compiler probes cover integer arithmetic,
+loads/stores, returns, and conditional loops, including stack accesses at
+`-O0`. Assembly fixtures separately check exact forward/backward branch
+destinations and CFG successors on AArch64 and x86-64. CPU selections do not
+imply coverage of every extension supported by those CPUs. SIMD, floating
+point, calls/relocations, linked executables and shared libraries are not
+covered by this new architecture matrix.
+
+**Verification caveat:** the generic lifter currently emits IR declarations
+alongside machine bodies. `llc` skips machine verification for declarations.
+The test pipelines replace these with minimal `unreachable` IR definitions,
+leave all machine instructions intact, and run
+`llc -run-pass=none -verify-machineinstrs`. FileCheck checks that all three
+machine bodies survive the round trip. Passing is a structural MIR check,
+not an execution-equivalence proof or an assertion that unmodified output
+works with every downstream MIR consumer.
+
+Run the matrix and existing mctomir tests in the default shell:
+
+```sh
+nix develop . --command cmake --build build
+nix develop . --command ctest --test-dir build -R mctomir-tool-test --output-on-failure
+```
+
+The unsupported-target tests explicitly expect the current loader diagnostic;
+their passing status does **not** mean those architectures can be lifted.
+RISC-V retains its existing tests. The optional TMS320 tests are separate.
+
 ## C67x+ structural MIR contract
 
 For little-endian C6000 ELF, `C6_PACKET section-index, address, words, cycles`

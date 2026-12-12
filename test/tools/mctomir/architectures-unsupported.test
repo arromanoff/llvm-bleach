@@ -1,0 +1,26 @@
+# These check a known loader limitation, NOT successful architecture lifts.
+# As targets are enabled, move their probes to architectures-supported.test.
+# Use cc1 to avoid host-specific compiler-wrapper flags.
+
+# RUN: clang -cc1 -triple armv5te-none-eabi -target-cpu arm926ej-s -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.armv5.o
+# RUN: not %bin/mctomir %t.armv5.o --mcpu=arm926ej-s -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple armv7a-none-eabi -target-cpu cortex-a9 -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.armv7.o
+# RUN: not %bin/mctomir %t.armv7.o --mcpu=cortex-a9 -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple thumbv6m-none-eabi -target-cpu cortex-m0 -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.thumb1.o
+# RUN: not %bin/mctomir %t.thumb1.o --mcpu=cortex-m0 -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple thumbv7m-none-eabi -target-cpu cortex-m3 -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.thumb2.o
+# RUN: not %bin/mctomir %t.thumb2.o --mcpu=cortex-m3 -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple thumbv7em-none-eabi -target-cpu cortex-m4 -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.thumb2-dsp.o
+# RUN: not %bin/mctomir %t.thumb2-dsp.o --mcpu=cortex-m4 -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple aarch64_be-none-elf -target-cpu cortex-a53 -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.a64be.o
+# RUN: not %bin/mctomir %t.a64be.o --mcpu=cortex-a53 -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple i386-none-elf -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.x86.o
+# RUN: not %bin/mctomir %t.x86.o -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple powerpc-none-elf -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.ppc.o
+# RUN: not %bin/mctomir %t.ppc.o -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple powerpc64le-none-elf -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.ppc64le.o
+# RUN: not %bin/mctomir %t.ppc64le.o -o %t.mir 2>&1 | FileCheck %s
+# RUN: clang -cc1 -triple mipsel-none-elf -O1 -ffreestanding -emit-obj %S/inputs/architecture-probe.c -o %t.mipsel.o
+# RUN: not %bin/mctomir %t.mipsel.o -o %t.mir 2>&1 | FileCheck %s
+
+# CHECK: ERROR: Failed to process file: llvm-allm does not have support for

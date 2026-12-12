@@ -1,0 +1,57 @@
+# Check exact forward/backward branch destinations against known source labels,
+# independent of the compiler-generated probe and the MIR verifier.
+# RUN: %llvm/split-file %s %t
+# RUN: %llvm/llvm-mc -triple=aarch64-none-elf -filetype=obj %t/arm.s -o %t/arm.o
+# RUN: %bin/mctomir %t/arm.o -o - | FileCheck %s --check-prefix=ARM
+# RUN: %llvm/llvm-mc -triple=x86_64-none-elf -filetype=obj %t/x86.s -o %t/x86.o
+# RUN: %bin/mctomir %t/x86.o -o - | FileCheck %s --check-prefix=X86
+
+# ARM: name: loop
+# ARM: bb.0:
+# ARM-NEXT: successors: %bb.2{{.*}}%bb.1
+# ARM: CBZW $w0, %bb.2
+# ARM: bb.1:
+# ARM-NEXT: successors: %bb.1{{.*}}%bb.2
+# ARM: $w0 = SUBSWri $w0, 1, 0, implicit-def $nzcv
+# ARM: Bcc 1, %bb.1, implicit $nzcv
+# ARM: bb.2:
+# ARM: RET $lr
+
+# X86: name: loop
+# X86: bb.0:
+# X86-NEXT: successors: %bb.2{{.*}}%bb.1
+# X86: TEST32rr $edi, $edi, implicit-def $eflags
+# X86: JCC_1 %bb.2, 4, implicit $eflags
+# X86: bb.1:
+# X86-NEXT: successors: %bb.1{{.*}}%bb.2
+# X86: $edi = SUB32ri8 $edi, 1, implicit-def $eflags
+# X86: JCC_1 %bb.1, 5, implicit $eflags
+# X86: bb.2:
+# X86: RET64
+
+#--- arm.s
+.text
+.globl loop
+.type loop, %function
+loop:
+  cbz w0, .Lexit
+.Lloop:
+  subs w0, w0, #1
+  b.ne .Lloop
+.Lexit:
+  ret
+.size loop, .-loop
+
+#--- x86.s
+.text
+.globl loop
+.type loop, @function
+loop:
+  testl %edi, %edi
+  je .Lexit
+.Lloop:
+  subl $1, %edi
+  jne .Lloop
+.Lexit:
+  retq
+.size loop, .-loop
