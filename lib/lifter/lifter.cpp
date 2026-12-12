@@ -658,9 +658,10 @@ static auto generate_jump(const MachineInstr &minst, IRBuilder<> &builder,
 static auto get_if_true_block(const MachineInstr &minst, const mbb2bb &m2b)
     -> BasicBlock * {
   assert(minst.isConditionalBranch());
-  auto &op = minst.getOperand(2);
-  assert(op.isMBB());
-  return m2b[op.getMBB()];
+  auto mbb_op =
+      llvm::find_if(minst.operands(), [](auto &op) { return op.isMBB(); });
+  assert(mbb_op != minst.operands_end());
+  return m2b[mbb_op->getMBB()];
 }
 
 static auto get_if_false_block(const MachineInstr &minst, const mbb2bb &m2b)
@@ -1214,6 +1215,9 @@ static auto generate_instruction(
     assert(def.isDef());
     if (!def.isReg())
       throw std::runtime_error("Only register operands are supported");
+    // Implicit effects (such as NZCV) are handled by the instruction template.
+    if (def.isImplicit())
+      continue;
     auto dst = def.getReg();
     sptrack.erase(dst);
     write_value_to_register(call, dst, builder, rmap, instrs, target_machine,

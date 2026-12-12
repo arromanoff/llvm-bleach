@@ -72,6 +72,25 @@ llvm-bleach currently comes with documentation for all of 3 distributed tools:
 
 ### Platform Support
 
+#### AArch64
+
+Generate the scalar AArch64 configuration with:
+
+```sh
+result/bin/bleach-config-gen --march aarch64 --template-dir result/share/templates -o aarch64.yaml
+```
+
+The template covers a subset of 64-bit integer operations: add/subtract,
+shifted-register and immediate logic, wide moves, variable shifts and rotates,
+multiply/add/subtract, high multiplication, division, bit counting/reversal,
+scaled and unscaled 64-bit loads/stores, and conditional/indirect branches.
+Logical immediates and shifts use LLVM's encoded operands. Subtract-with-flags
+and conditional branches use the external `i64 NZCV` global, which must be
+provided by the caller when executing lifted code.
+
+32-bit W-register operations, floating-point/SIMD, and pre/post-indexed or
+paired memory operations are not yet covered by this template.
+
 #### RISC-V
 
 Currently llvm-bleach supports rv64/rv32 basic instruction sets for I configurations.

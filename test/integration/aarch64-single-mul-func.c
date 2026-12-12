@@ -1,49 +1,50 @@
-// XFAIL: *
-// RUN: aarch64-unknown-linux-gnu-clang -c -O0 %S/inputs/single-long-mul-func.c
-// \ RUN:   -o %t.o RUN: %bin/mctomir %t.o -o %t.mir
+// Reuse exactly the C input from the RISC-V single-mul-func test.
+// O0 emits 64-bit moves; optimized builds currently need W-register support.
+// Disable compiler-wrapper hardening that adds paired frame saves/restores.
+// RUN: aarch64-unknown-linux-gnu-clang -c -O0 -fomit-frame-pointer \
+// RUN:   -fzero-call-used-regs=skip %S/inputs/single-mul-func.c -o %t.o
+// RUN: %bin/mctomir %t.o -o %t.mir
 // RUN: %config-gen-path/config-gen.rb --march aarch64 \
 // RUN:   -d %config-gen-path/templates -o %t.yaml
-// RUN: %bin/llvm-bleach %t.mir --instructions %t.yaml -noinline-instr \
+// RUN: %bin/llvm-bleach %t.mir --instructions %t.yaml --noinline-instr \
 // RUN:   --state-struct-file=%t.state.h > %t.ll
-// RUN: sed 's|STATE_FILE|%t.state.h|g' %s > %t.main.c
-// RUN: clang -c %t.main.c -I %T -o %t.main.o
-// RUN: clang -c %t.ll -o %t.foo.o
-// RUN: clang %t.foo.o %t.main.o -o %t.out
-// RUN: %t.out | FileCheck %s
+// RUN: opt -passes=verify -disable-output %t.ll
+// RUN: clang -O2 -Dfoo=reference_foo -c %S/inputs/single-mul-func.c \
+// RUN:   -o %t.reference.o
+// RUN: clang -O1 -Wno-override-module -include %t.state.h %s %t.ll \
+// RUN:   %t.reference.o -o %t.out
+// RUN: %t.out
+// Also exercise the ELF-input path and instruction inlining.
+// RUN: %bin/llvm-bleach %t.o --instructions %t.yaml -o %t.inline.ll
+// RUN: opt -passes=verify -disable-output %t.inline.ll
+// RUN: clang -O2 -Wno-override-module -include %t.state.h %s %t.inline.ll \
+// RUN:   %t.reference.o -o %t.inline.out
+// RUN: %t.inline.out
 
-// CHECK: foo(0) = 0
-// CHECK: foo(1) = 42
-// CHECK: foo(2) = 84
-// CHECK: foo(3) = 126
+#include <assert.h>
+#include <limits.h>
+#include <stddef.h>
 
-#include <stdint.h>
-#include <stdio.h>
-// generated header
-#include <STATE_FILE>
+extern long long reference_foo(long long);
+extern void bleached_foo(struct register_state *);
 
-int64_t NZCV = 0;
-// dummy implementations
-void store_dw(int64_t, int64_t) {}
-int64_t load_dw(int64_t) { return 0xff; }
-
-extern void foo(struct register_state *st);
-
-static struct register_state regs = {};
-
-static long long lifted_foo(long long n) {
-  // According to AArch64 ABI X0 is the first argument
-  // FIXME: here we abuse that in llvm's GPR regclass X0's index is 4
-  regs.GPR64[4] = n;
-  foo(&regs);
-  return regs.GPR64[4];
+static void check(long long input) {
+  struct register_state state = {0};
+  // LLVM's GPR64 order starts FP, LR, SP, XZR, X0.
+  state.GPR64[4] = input;
+  bleached_foo(&state);
+  assert(state.GPR64[4] == reference_foo(input));
+  assert(state.GPR64[2] == 0); // Stack pointer restored on return.
 }
 
-void test(long long n) { printf("foo(%lld) = %lld\n", n, lifted_foo(n)); }
-
-int main() {
-  test(0);
-  test(1);
-  test(2);
-  test(3);
+int main(void) {
+  // Keep the source's signed multiplication within its defined range.
+  const long long inputs[] = {
+      LLONG_MIN / 42, -65537, -3, -1, 0, 1, 3, 65537, LLONG_MAX / 42,
+  };
+  for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i)
+    check(inputs[i]);
+  for (long long input = -1000; input <= 1000; ++input)
+    check(input);
   return 0;
 }

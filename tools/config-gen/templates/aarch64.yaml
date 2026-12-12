@@ -3,43 +3,347 @@ constant-registers:
   XZR: 0x000000000000000
 register-classes:
   GPR64: "X[0-9][0-9]?|SP|FP|LR|XZR"
+  FLAGS: "NZCV"
 extern-functions:
   - "@NZCV = external global i64"
-  - "declare void @store_dw(i64 %val, i64 %addr)"
-  - "declare i64 @load_dw(i64 %addr)"
+  - "declare ptr @bleach_try_get_real_addr(i64 %addr)"
+  # LLVM packs the shift kind in bits 7:6 and the amount in bits 5:0.
+  - |
+    define internal i64 @aarch64_shift(i64 %value, i64 %shift) {
+      %amount = and i64 %shift, 63
+      %kind = lshr i64 %shift, 6
+      %left = shl i64 %value, %amount
+      %right = lshr i64 %value, %amount
+      %signed = ashr i64 %value, %amount
+      %negative = sub i64 0, %amount
+      %reverse = and i64 %negative, 63
+      %high = shl i64 %value, %reverse
+      %rotate = or i64 %right, %high
+      %isleft = icmp eq i64 %kind, 0
+      %isright = icmp eq i64 %kind, 1
+      %issigned = icmp eq i64 %kind, 2
+      %other = select i1 %issigned, i64 %signed, i64 %rotate
+      %nonleft = select i1 %isright, i64 %right, i64 %other
+      %result = select i1 %isleft, i64 %left, i64 %nonleft
+      ret i64 %result
+    }
+  # Decode LLVM's N:immr:imms logical-immediate operand (not a literal mask).
+  - |
+    define internal i64 @aarch64_logical_imm(i64 %encoding) {
+    entry:
+      %n = lshr i64 %encoding, 12
+      %imms = and i64 %encoding, 63
+      %r.bits = lshr i64 %encoding, 6
+      %immr = and i64 %r.bits, 63
+      %not.s = xor i64 %imms, 63
+      %n.bit = shl i64 %n, 6
+      %pattern = or i64 %n.bit, %not.s
+      br label %size.loop
+    size.loop:
+      %size = phi i64 [64, %entry], [%half, %size.loop]
+      %test = and i64 %pattern, %size
+      %found = icmp ne i64 %test, 0
+      %half = lshr i64 %size, 1
+      br i1 %found, label %mask, label %size.loop
+    mask:
+      %levels = sub i64 %size, 1
+      %s = and i64 %imms, %levels
+      %r = and i64 %immr, %levels
+      %ones.shift = sub i64 63, %s
+      %ones = lshr i64 -1, %ones.shift
+      %right = lshr i64 %ones, %r
+      %inverse = sub i64 %size, %r
+      %safe.inverse = and i64 %inverse, 63
+      %left = shl i64 %ones, %safe.inverse
+      %rotated = or i64 %right, %left
+      %mask.shift = sub i64 64, %size
+      %element.mask = lshr i64 -1, %mask.shift
+      %element = and i64 %rotated, %element.mask
+      br label %replicate
+    replicate:
+      %result = phi i64 [%element, %mask], [%next, %append]
+      %width = phi i64 [%size, %mask], [%twice, %append]
+      %done = icmp eq i64 %width, 64
+      br i1 %done, label %exit, label %append
+    append:
+      %upper = shl i64 %result, %width
+      %next = or i64 %result, %upper
+      %twice = shl i64 %width, 1
+      br label %replicate
+    exit:
+      ret i64 %result
+    }
 instructions:
+  # 64-bit scalar integer operations. Shift operands use LLVM MC encodings.
+  COPY:
+    func: |
+      define i64 @COPY(i64 %value) {
+        ret i64 %value
+      }
+  ADDXrs:
+    func: |
+      define i64 @ADDXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %result = add i64 %xn, %operand
+        ret i64 %result
+      }
+  ANDXrs:
+    func: |
+      define i64 @ANDXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %result = and i64 %xn, %operand
+        ret i64 %result
+      }
+  EORXrs:
+    func: |
+      define i64 @EORXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %result = xor i64 %xn, %operand
+        ret i64 %result
+      }
+  BICXrs:
+    func: |
+      define i64 @BICXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %inverse = xor i64 %operand, -1
+        %result = and i64 %xn, %inverse
+        ret i64 %result
+      }
+  ORNXrs:
+    func: |
+      define i64 @ORNXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %inverse = xor i64 %operand, -1
+        %result = or i64 %xn, %inverse
+        ret i64 %result
+      }
+  EONXrs:
+    func: |
+      define i64 @EONXrs(i64 %xn, i64 %xm, i64 %shift) {
+        %operand = call i64 @aarch64_shift(i64 %xm, i64 %shift)
+        %inverse = xor i64 %operand, -1
+        %result = xor i64 %xn, %inverse
+        ret i64 %result
+      }
+  ORRXri:
+    func: |
+      define i64 @ORRXri(i64 %xn, i64 %encoding) {
+        %imm = call i64 @aarch64_logical_imm(i64 %encoding)
+        %result = or i64 %xn, %imm
+        ret i64 %result
+      }
+  EORXri:
+    func: |
+      define i64 @EORXri(i64 %xn, i64 %encoding) {
+        %imm = call i64 @aarch64_logical_imm(i64 %encoding)
+        %result = xor i64 %xn, %imm
+        ret i64 %result
+      }
+  MOVNXi:
+    func: |
+      define i64 @MOVNXi(i64 %imm, i64 %shift) {
+        %shifted = shl i64 %imm, %shift
+        %result = xor i64 %shifted, -1
+        ret i64 %result
+      }
+  MOVKXi:
+    func: |
+      define i64 @MOVKXi(i64 %old, i64 %imm, i64 %shift) {
+        %mask = shl i64 65535, %shift
+        %keep = xor i64 %mask, -1
+        %preserved = and i64 %old, %keep
+        %insert = shl i64 %imm, %shift
+        %result = or i64 %preserved, %insert
+        ret i64 %result
+      }
+  LSLVXr:
+    func: |
+      define i64 @LSLVXr(i64 %value, i64 %shift) {
+        %amount = and i64 %shift, 63
+        %result = shl i64 %value, %amount
+        ret i64 %result
+      }
+  LSRVXr:
+    func: |
+      define i64 @LSRVXr(i64 %value, i64 %shift) {
+        %amount = and i64 %shift, 63
+        %result = lshr i64 %value, %amount
+        ret i64 %result
+      }
+  ASRVXr:
+    func: |
+      define i64 @ASRVXr(i64 %value, i64 %shift) {
+        %amount = and i64 %shift, 63
+        %result = ashr i64 %value, %amount
+        ret i64 %result
+      }
+  RORVXr:
+    func: |
+      define i64 @RORVXr(i64 %value, i64 %shift) {
+        %result = call i64 @llvm.fshr.i64(i64 %value, i64 %value, i64 %shift)
+        ret i64 %result
+      }
+  EXTRXrri:
+    func: |
+      define i64 @EXTRXrri(i64 %high, i64 %low, i64 %shift) {
+        %result = call i64 @llvm.fshr.i64(i64 %high, i64 %low, i64 %shift)
+        ret i64 %result
+      }
+  MSUBXrrr:
+    func: |
+      define i64 @MSUBXrrr(i64 %xn, i64 %xm, i64 %xa) {
+        %product = mul i64 %xn, %xm
+        %result = sub i64 %xa, %product
+        ret i64 %result
+      }
+  SMULHrr:
+    func: |
+      define i64 @SMULHrr(i64 %xn, i64 %xm) {
+        %lhs = sext i64 %xn to i128
+        %rhs = sext i64 %xm to i128
+        %product = mul i128 %lhs, %rhs
+        %high = lshr i128 %product, 64
+        %result = trunc i128 %high to i64
+        ret i64 %result
+      }
+  UMULHrr:
+    func: |
+      define i64 @UMULHrr(i64 %xn, i64 %xm) {
+        %lhs = zext i64 %xn to i128
+        %rhs = zext i64 %xm to i128
+        %product = mul i128 %lhs, %rhs
+        %high = lshr i128 %product, 64
+        %result = trunc i128 %high to i64
+        ret i64 %result
+      }
+  SDIVXr:
+    func: |
+      define i64 @SDIVXr(i64 %xn, i64 %xm) {
+        ; Widen to make INT64_MIN / -1 well-defined, and guard division by zero.
+        %zero = icmp eq i64 %xm, 0
+        %safe = select i1 %zero, i64 1, i64 %xm
+        %lhs = sext i64 %xn to i128
+        %rhs = sext i64 %safe to i128
+        %quotient = sdiv i128 %lhs, %rhs
+        %narrow = trunc i128 %quotient to i64
+        %result = select i1 %zero, i64 0, i64 %narrow
+        ret i64 %result
+      }
+  UDIVXr:
+    func: |
+      define i64 @UDIVXr(i64 %xn, i64 %xm) {
+        %zero = icmp eq i64 %xm, 0
+        %safe = select i1 %zero, i64 1, i64 %xm
+        %quotient = udiv i64 %xn, %safe
+        %result = select i1 %zero, i64 0, i64 %quotient
+        ret i64 %result
+      }
+  CLZXr:
+    func: |
+      define i64 @CLZXr(i64 %value) {
+        %result = call i64 @llvm.ctlz.i64(i64 %value, i1 false)
+        ret i64 %result
+      }
+  CLSXr:
+    func: |
+      define i64 @CLSXr(i64 %value) {
+        %sign = ashr i64 %value, 63
+        %normalized = xor i64 %value, %sign
+        %zeros = call i64 @llvm.ctlz.i64(i64 %normalized, i1 false)
+        %result = sub i64 %zeros, 1
+        ret i64 %result
+      }
+  RBITXr:
+    func: |
+      define i64 @RBITXr(i64 %value) {
+        %result = call i64 @llvm.bitreverse.i64(i64 %value)
+        ret i64 %result
+      }
+  REVXr:
+    func: |
+      define i64 @REVXr(i64 %value) {
+        %result = call i64 @llvm.bswap.i64(i64 %value)
+        ret i64 %result
+      }
+  # Unscaled signed byte offsets, unlike LDRXui/STRXui's scaled offsets.
+  LDURXi:
+    func: |
+      define i64 @LDURXi(i64 %base, i64 %off) {
+        %addr = add i64 %base, %off
+        %host = call ptr @bleach_try_get_real_addr(i64 %addr)
+        %found = icmp ne ptr %host, null
+        %fallback = inttoptr i64 %addr to ptr
+        %actual = select i1 %found, ptr %host, ptr %fallback
+        %value = load i64, ptr %actual, align 1
+        ret i64 %value
+      }
+  STURXi:
+    func: |
+      define void @STURXi(i64 %value, i64 %base, i64 %off) {
+        %addr = add i64 %base, %off
+        %host = call ptr @bleach_try_get_real_addr(i64 %addr)
+        %found = icmp ne ptr %host, null
+        %fallback = inttoptr i64 %addr to ptr
+        %actual = select i1 %found, ptr %host, ptr %fallback
+        store i64 %value, ptr %actual, align 1
+        ret void
+      }
+  CBZX:
+    func: |
+      define i1 @CBZX(i64 %value) {
+        %result = icmp eq i64 %value, 0
+        ret i1 %result
+      }
+  TBZX:
+    func: |
+      define i1 @TBZX(i64 %value, i64 %bit) {
+        %shifted = lshr i64 %value, %bit
+        %set = trunc i64 %shifted to i1
+        %result = xor i1 %set, true
+        ret i1 %result
+      }
+  TBNZX:
+    func: |
+      define i1 @TBNZX(i64 %value, i64 %bit) {
+        %shifted = lshr i64 %value, %bit
+        %result = trunc i64 %shifted to i1
+        ret i1 %result
+      }
+  BR:
+    is_indirect_branch: true
   SUBXri:
     func: |
-      define i64 @SUBXri(i64 %xn, i64 %i, i1 %sh) {
-        %shifted = shl i64 %i, 12
-        %imm = select i1 %sh, i64 %shifted, i64 %i
+      define i64 @SUBXri(i64 %xn, i64 %i, i64 %sh) {
+        %imm = shl i64 %i, %sh
         %diff = sub i64 %xn, %imm
         ret i64 %diff
       }
   SUBXrs:
     func: |
-      define i64 @SUBXrs(i64 %xn, i64 %i, i1 %sh) {
-        %shifted = shl i64 %i, 12
-        %imm = select i1 %sh, i64 %shifted, i64 %i
+      define i64 @SUBXrs(i64 %xn, i64 %i, i64 %sh) {
+        %imm = call i64 @aarch64_shift(i64 %i, i64 %sh)
         %diff = sub i64 %xn, %imm
         ret i64 %diff
       }
   ADDXri:
     func: |
-      define i64 @ADDXri(i64 %xn, i64 %i, i1 %sh) {
-        %shifted = shl i64 %i, 12
-        %imm = select i1 %sh, i64 %shifted, i64 %i
+      define i64 @ADDXri(i64 %xn, i64 %i, i64 %sh) {
+        %imm = shl i64 %i, %sh
         %sum = add i64 %xn, %imm
         ret i64 %sum
       }
   ANDXri:
-    func: "define i64 @ANDXri(i64 %xn, i64 %imm) {\n  %res = and i64 %xn, %imm\n  ret i64 %res\n}\n  \n"
+    func: |
+      define i64 @ANDXri(i64 %xn, i64 %encoding) {
+        %imm = call i64 @aarch64_logical_imm(i64 %encoding)
+        %res = and i64 %xn, %imm
+        ret i64 %res
+      }
   SUBSXri:
     func: |
-      define i64 @SUBSXri(i64 %xn, i64 %i, i1 %sh) {
-        %shifted = shl i64 %i, 12
-        %imm = select i1 %sh, i64 %shifted, i64 %i
-        %res = call {i64, i1} @llvm.sadd.with.overflow.i64(i64 %xn, i64 %imm)
+      define i64 @SUBSXri(i64 %xn, i64 %i, i64 %sh) {
+        %imm = shl i64 %i, %sh
+        %res = call {i64, i1} @llvm.ssub.with.overflow.i64(i64 %xn, i64 %imm)
         %val = extractvalue {i64, i1} %res, 0
         %v = extractvalue {i64, i1} %res, 1
         %n = icmp slt i64 %val, 0
@@ -48,7 +352,9 @@ instructions:
         %n.zext = zext i1 %n to i64
         %z.zext = zext i1 %z to i64
         %v.bit = shl i64 %v.zext, 28
-        %c.bit = shl i64 0, 29
+        %c = icmp uge i64 %xn, %imm
+        %c.zext = zext i1 %c to i64
+        %c.bit = shl i64 %c.zext, 29
         %z.bit = shl i64 %z.zext, 30
         %n.bit = shl i64 %n.zext, 31
         %val.nz = or i64 %n.bit, %z.bit
@@ -59,10 +365,9 @@ instructions:
       }
   SUBSXrs:
     func: |
-      define i64 @SUBSXrs(i64 %xn, i64 %i, i1 %sh) {
-        %shifted = shl i64 %i, 12
-        %imm = select i1 %sh, i64 %shifted, i64 %i
-        %res = call {i64, i1} @llvm.sadd.with.overflow.i64(i64 %xn, i64 %imm)
+      define i64 @SUBSXrs(i64 %xn, i64 %i, i64 %sh) {
+        %imm = call i64 @aarch64_shift(i64 %i, i64 %sh)
+        %res = call {i64, i1} @llvm.ssub.with.overflow.i64(i64 %xn, i64 %imm)
         %val = extractvalue {i64, i1} %res, 0
         %v = extractvalue {i64, i1} %res, 1
         %n = icmp slt i64 %val, 0
@@ -71,7 +376,9 @@ instructions:
         %n.zext = zext i1 %n to i64
         %z.zext = zext i1 %z to i64
         %v.bit = shl i64 %v.zext, 28
-        %c.bit = shl i64 0, 29
+        %c = icmp uge i64 %xn, %imm
+        %c.zext = zext i1 %c to i64
+        %c.bit = shl i64 %c.zext, 29
         %z.bit = shl i64 %z.zext, 30
         %n.bit = shl i64 %n.zext, 31
         %val.nz = or i64 %n.bit, %z.bit
@@ -82,17 +389,15 @@ instructions:
       }
   ORRXrs:
     func: |
-      define i64 @ORRXrs(i64 %xn, i64 %xm, i1 %sh) {
-        %shifted = shl i64 %xm, 12
-        %op = select i1 %sh, i64 %shifted, i64 %xm
+      define i64 @ORRXrs(i64 %xn, i64 %xm, i64 %sh) {
+        %op = call i64 @aarch64_shift(i64 %xm, i64 %sh)
         %res = or i64 %xn, %op
         ret i64 %res
       }
   MOVZXi:
     func: |
-      define i64 @MOVZXi(i64 %imm, i1 %sh) {
-        %shifted = shl i64 %imm, 12
-        %op = select i1 %sh, i64 %shifted, i64 %imm
+      define i64 @MOVZXi(i64 %imm, i64 %sh) {
+        %op = shl i64 %imm, %sh
         ret i64 %op
       }
   MADDXrrr:
@@ -105,26 +410,36 @@ instructions:
   STRXui:
     func: |
       define void @STRXui(i64 %val, i64 %base, i64 %off) {
-        %addr = add i64 %base, %off
-        call void @store_dw(i64 %val, i64 %addr)
+        %scaled = shl i64 %off, 3
+        %addr = add i64 %base, %scaled
+        %host = call ptr @bleach_try_get_real_addr(i64 %addr)
+        %found = icmp ne ptr %host, null
+        %fallback = inttoptr i64 %addr to ptr
+        %actual = select i1 %found, ptr %host, ptr %fallback
+        store i64 %val, ptr %actual, align 1
         ret void
       }
   LDRXui:
     func: |
       define i64 @LDRXui(i64 %base, i64 %off) {
-        %addr = add i64 %base, %off
-        %val = call i64 @load_dw(i64 %val, i64 %addr)
+        %scaled = shl i64 %off, 3
+        %addr = add i64 %base, %scaled
+        %host = call ptr @bleach_try_get_real_addr(i64 %addr)
+        %found = icmp ne ptr %host, null
+        %fallback = inttoptr i64 %addr to ptr
+        %actual = select i1 %found, ptr %host, ptr %fallback
+        %val = load i64, ptr %actual, align 1
         ret i64 %val
       }
   CBNZX:
     func: |
       define i1 @CBNZX(i64 %reg) {
-        %c = icmp eq i64 %reg, 0
+        %c = icmp ne i64 %reg, 0
         ret i1 %c
       }
   Bcc:
     func: |
-      define i1 @Bcc(i32 %tgt, i32 %cond) {
+      define i1 @Bcc(i64 %cond, i32 %implicit.nzcv) {
         %val = load i64, ptr @NZCV
         %n = lshr i64 %val, 31
         %z.bits = lshr i64 %val, 30
@@ -133,12 +448,22 @@ instructions:
         %c = and i64 %c.bits, 1
         %v.bits = lshr i64 %val, 28
         %v = and i64 %v.bits, 1
-        switch i32 %cond, label %error [ i32 0, label %eq
-                                          i32 1, label %ne
-                                          i32 2, label %cs
-                                          i32 3, label %cc
-                                          i32 4, label %mi
-                                          i32 5, label %pl ]
+        switch i64 %cond, label %error [ i64 0, label %eq
+                                           i64 1, label %ne
+                                           i64 2, label %cs
+                                           i64 3, label %cc
+                                           i64 4, label %mi
+                                           i64 5, label %pl
+                                           i64 6, label %vs
+                                           i64 7, label %vc
+                                           i64 8, label %hi
+                                           i64 9, label %ls
+                                           i64 10, label %ge
+                                           i64 11, label %lt
+                                           i64 12, label %gt
+                                           i64 13, label %le
+                                           i64 14, label %always
+                                           i64 15, label %always ]
       error:
         unreachable
       eq:
@@ -151,7 +476,7 @@ instructions:
         %cs.cond = icmp eq i64 %c, 1
         br label %exit;
       cc:
-        %cc.cond = icmp eq i64 %c, 1
+        %cc.cond = icmp eq i64 %c, 0
         br label %exit;
       mi:
         %mi.cond = icmp eq i64 %n, 1
@@ -159,7 +484,41 @@ instructions:
       pl:
         %pl.cond = icmp eq i64 %n, 0
         br label %exit;
+      vs:
+        %vs.cond = icmp eq i64 %v, 1
+        br label %exit
+      vc:
+        %vc.cond = icmp eq i64 %v, 0
+        br label %exit
+      hi:
+        %hi.c = icmp eq i64 %c, 1
+        %hi.z = icmp eq i64 %z, 0
+        %hi.cond = and i1 %hi.c, %hi.z
+        br label %exit
+      ls:
+        %ls.c = icmp eq i64 %c, 0
+        %ls.z = icmp eq i64 %z, 1
+        %ls.cond = or i1 %ls.c, %ls.z
+        br label %exit
+      ge:
+        %ge.cond = icmp eq i64 %n, %v
+        br label %exit
+      lt:
+        %lt.cond = icmp ne i64 %n, %v
+        br label %exit
+      gt:
+        %gt.nv = icmp eq i64 %n, %v
+        %gt.z = icmp eq i64 %z, 0
+        %gt.cond = and i1 %gt.nv, %gt.z
+        br label %exit
+      le:
+        %le.nv = icmp ne i64 %n, %v
+        %le.z = icmp eq i64 %z, 1
+        %le.cond = or i1 %le.nv, %le.z
+        br label %exit
+      always:
+        br label %exit
       exit:
-        %res = phi i1 [%eq.cond, %eq], [%ne.cond, %ne],[%cs.cond, %cs],[%cc.cond, %cc],[%mi.cond, %mi],[%pl.cond, %pl]
+        %res = phi i1 [%eq.cond, %eq], [%ne.cond, %ne], [%cs.cond, %cs], [%cc.cond, %cc], [%mi.cond, %mi], [%pl.cond, %pl], [%vs.cond, %vs], [%vc.cond, %vc], [%hi.cond, %hi], [%ls.cond, %ls], [%ge.cond, %ge], [%lt.cond, %lt], [%gt.cond, %gt], [%le.cond, %le], [true, %always]
         ret i1 %res
       }
